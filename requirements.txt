@@ -1,0 +1,25 @@
+# requirements.txt
+
+# Bibliotecas principais
+numpy
+opencv-python
+scikit-learn
+Pillow
+tqdm # Recomendado para visualização do progresso (opcional)
+
+# Para manipulação de WSI
+# openslide-python (Necessita da biblioteca C/C++ do OpenSlide no sistema)
+# Instalação prévia no Ubuntu (dentro do WSL): sudo apt install openslide-tools libopenslide-dev
+openslide-python
+
+# TensorFlow e Keras (Para MobileNetV2)
+tensorflow
+# tensorflow-cpu # Use esta se não tiver GPU compatível ou não quiser usar a GPU
+
+# Para testes (Recomendado)
+pytest
+
+# Versões específicas (OPCIONAL, substitua pelas versões que você usou)
+# tensorflow==2.10.0
+# openslide-python==1.2.0
+# numpy==1.23.5

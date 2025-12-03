@@ -1,0 +1,97 @@
+# src/utils.py
+import time
+import os
+from itertools import product
+from PIL import Image
+import numpy as np
+import cv2 as cv
+import tensorflow as tf
+
+def processing_time(start_time, end_time):
+    """Calcula e exibe o tempo total de execução."""
+    total_time = end_time - start_time
+    minutos, segundos = divmod(total_time, 60)
+    milisegundos = int((segundos - int(segundos)) * 1000)
+    print(f'Tempo de execução:\n00:0{int(minutos)}:{int(segundos)}.{milisegundos}')
+    return total_time
+
+def save_heatmap(slide_name, heatmap_matrix, patch_size, width, hight, wsi_level_dims, level_for_superimpose=2):
+    """Gera e salva o mapa de calor e a imagem sobreposta."""
+    
+    # Normaliza a matriz de cluster para 0-1 e cria a imagem colorida
+    # Normaliza a matriz de cluster para 0-1 (N clusters: 0 até N-1)
+    normalized_matrix = heatmap_matrix / (np.max(heatmap_matrix) if np.max(heatmap_matrix) > 0 else 1)
+    heatmap_matrix_uint8 = np.uint8(255 * normalized_matrix)
+
+    # Aplica o mapa de cores JET
+    jet_colors = cv.applyColorMap(heatmap_matrix_uint8, cv.COLORMAP_JET)
+    
+    # Garantir que a pasta exista
+    output_folder = "data/heat_maps_images"
+    os.makedirs(output_folder, exist_ok=True)
+    
+    # Salva o mapa de calor puro
+    heatmap_filename = f"{slide_name}_kmeans_heatmap.png"
+    cv.imwrite(os.path.join(output_folder, heatmap_filename), jet_colors)
+    print(f"✅ Mapa de calor salvo: {heatmap_filename}")
+    
+    # --- Sobreposição ---
+    
+    # 1. Carrega a imagem da WSI em menor resolução
+    wsi = wsi_level_dims[0] # Assumindo que o primeiro elemento é o objeto WSI
+    img = wsi.read_region((0, 0), level_for_superimpose, wsi.level_dimensions[level_for_superimpose]).convert('RGB')
+    img_array = np.array(img, dtype=np.float32)
+
+    # 2. Carrega e redimensiona o mapa de calor para o tamanho da WSI lida
+    jet_heatmap = Image.open(os.path.join(output_folder, heatmap_filename))
+    jet_heatmap = jet_heatmap.resize((img_array.shape[1], img_array.shape[0]))
+    
+    # 3. Superposição (combinação com peso)
+    superimposed_img_np = np.array(jet_heatmap, dtype=np.float32) * 0.7 + img_array * 0.3 # Ajuste os pesos conforme necessário
+    superimposed_img_np = np.clip(superimposed_img_np, 0, 255).astype(np.uint8) # Garante que os valores estejam em 0-255
+
+    # 4. Salva o resultado
+    superimposed_img = Image.fromarray(superimposed_img_np)
+    superimposed_filename = f'superimposed_{slide_name}_kmeans_heatmap.png'
+    superimposed_img.save(os.path.join(output_folder, superimposed_filename), quality=100)
+    print(f"✅ Imagem sobreposta salva: {superimposed_filename}")
+
+
+def save_clustered_patches(slide_name, final_results, wsi, patch_size, output_folder):
+    """Salva os patches da WSI, organizados por cluster ID."""
+
+    try:
+        os.makedirs(output_folder, exist_ok=True)
+    except Exception as e:
+        print(f"Erro ao criar pasta {output_folder}: {e}")
+        return 0
+    
+    # Cria pastas para cada cluster
+    cluster_ids = set([resultado[2] for resultado in final_results])
+    for cluster_id in cluster_ids:
+        cluster_folder = os.path.join(output_folder, f"cluster_{cluster_id}")
+        os.makedirs(cluster_folder, exist_ok=True)
+
+    patches_salvos = 0
+    
+    for y_idx, x_idx, cluster_id in final_results:
+        cluster_folder = os.path.join(output_folder, f"cluster_{cluster_id}")
+        
+        # Coordenadas absolutas (Nível 0) - OpenSlide usa ordem (x, y)
+        abs_x = x_idx * patch_size
+        abs_y = y_idx * patch_size
+        
+        try:
+            patch_image_pil = wsi.read_region((abs_x, abs_y), 0, (patch_size, patch_size)).convert('RGB')
+            filename = f"{slide_name}_patch_Y{y_idx}_X{x_idx}.png"
+            full_path = os.path.join(cluster_folder, filename)
+            
+            patch_image_pil.save(full_path)
+            patches_salvos += 1
+            
+        except Exception as e:
+            # print(f"Erro ao salvar patch em Y={y_idx}, X={x_idx}: {e}")
+            continue
+
+    print(f"✅ Concluído! {patches_salvos} patches salvos na pasta '{output_folder}'.")
+    return patches_salvos

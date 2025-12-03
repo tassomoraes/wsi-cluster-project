@@ -1,0 +1,47 @@
+# .gitignore
+
+# ------------------------------------
+# 1. AMBIENTES VIRTUAIS
+# ------------------------------------
+# Ignore o ambiente virtual (pasta 'venv' ou 'wsi-cluster')
+venv/
+wsi-cluster/
+# Arquivos de cache e metadados do Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# ------------------------------------
+# 2. DADOS DE ENTRADA/SAÍDA E MODELOS
+# ------------------------------------
+# Dados brutos de entrada WSI (Arquivos .svs são grandes e não devem ser versionados)
+data/svs/
+
+# Resultados da execução
+data/patches_clusterizados/
+data/heat_maps_images/
+
+# Arquivos de modelo baixados ou gerados (e.g., pesos do MobileNetV2)
+models/
+
+# ------------------------------------
+# 3. ESPECÍFICOS DO SISTEMA OPERACIONAL (Windows/Linux)
+# ------------------------------------
+# Miniaturas do Windows (Thumbs.db)
+Thumbs.db
+# Arquivos de lixeira do Linux/Mac
+.DS_Store
+
+# ------------------------------------
+# 4. ESPECÍFICOS DO VS CODE
+# ------------------------------------
+# Configurações de workspace local (pode conter caminhos de sistema)
+.vscode/
+
+# ------------------------------------
+# 5. TESTES
+# ------------------------------------
+# Relatórios de cobertura de código
+.coverage
+htmlcov/
