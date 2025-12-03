@@ -7,6 +7,7 @@ Este projeto implementa um pipeline de processamento de Imagens de Lâmina Compl
 4. Gerar um mapa de calor visualizando os clusters sobre a WSI.
 
 ## 📁 Estrutura do Projeto
+```
 wsi-cluster-project/
 ├── data/
 │   ├── svs/
@@ -31,6 +32,7 @@ wsi-cluster-project/
 ├── .gitignore
 ├── requirements.txt
 └── README.md
+```
 
 ## 💻 1. Configuração do Ambiente (WSL/Ubuntu)
 
