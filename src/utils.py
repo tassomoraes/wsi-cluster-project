@@ -6,6 +6,7 @@ from PIL import Image
 import numpy as np
 import cv2 as cv
 import tensorflow as tf
+from src.clustering import top_patches_por_cluster
 
 def processing_time(start_time, end_time):
     """Calcula e exibe o tempo total de execução."""
@@ -67,25 +68,39 @@ def save_clustered_patches(slide_name, final_results, wsi, patch_size, output_fo
         return 0
     
     # Cria pastas para cada cluster
-    cluster_ids = set([resultado[2] for resultado in final_results])
+    # cluster_ids = set([resultado[2] for resultado in final_results])
+    cluster_ids = final_results['cluster_id'].unique()
+    print(f"Cluster IDs encontrados: {cluster_ids}")
+
     for cluster_id in cluster_ids:
         cluster_folder = os.path.join(output_folder, f"cluster_{cluster_id}")
         os.makedirs(cluster_folder, exist_ok=True)
 
     patches_salvos = 0
+
+    # print(f"⚠️ Final reslts: {final_results[['y_idx', 'x_idx', 'cluster_id']]}")
     
-    for y_idx, x_idx, cluster_id in final_results:
+    for row in final_results[['y_idx', 'x_idx', 'cluster_id']].itertuples(index=False):
+        
+        y_idx, x_idx, cluster_id = row
+        
         cluster_folder = os.path.join(output_folder, f"cluster_{cluster_id}")
         
-        # Coordenadas absolutas (Nível 0) - OpenSlide usa ordem (x, y)
+        # 2. Calcula as coordenadas absolutas (Nível 0)
         abs_x = x_idx * patch_size
         abs_y = y_idx * patch_size
         
         try:
+            # 3. Lê o patch da região usando OpenSlide
+            # Parâmetros: (coordenadas absolutas X, Y), nível=0 (resolução máxima), (largura, altura)
             patch_image_pil = wsi.read_region((abs_x, abs_y), 0, (patch_size, patch_size)).convert('RGB')
+            
+            # 4. Define o nome do arquivo (usando os índices)
+            # DICA: Quando você fizer a clusterização, adicione o cluster_ID aqui!
             filename = f"{slide_name}_patch_Y{y_idx}_X{x_idx}.png"
             full_path = os.path.join(cluster_folder, filename)
             
+            # 5. Salva o arquivo
             patch_image_pil.save(full_path)
             patches_salvos += 1
             
@@ -95,3 +110,20 @@ def save_clustered_patches(slide_name, final_results, wsi, patch_size, output_fo
 
     print(f"✅ Concluído! {patches_salvos} patches salvos na pasta '{output_folder}'.")
     return patches_salvos
+
+
+def n_patches_by_cluster(kmeans_model, final_results):
+    """Salva patches dos N patches mais próximos do centróide de cada cluster."""
+    
+    top_por_cluster, _ = top_patches_por_cluster(kmeans_model, final_results)
+
+    print(f"Final Results: {final_results[0]}")
+
+    clustered_results_prototipos = []
+    for c, indices in top_por_cluster.items():
+        for i in indices:
+            y_idx, x_idx = final_results[i]
+            clustered_results_prototipos.append((y_idx, x_idx, c))
+
+    return clustered_results_prototipos
+    
