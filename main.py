@@ -4,10 +4,10 @@ import time
 import openslide
 import numpy as np
 from src.config import *
-from src.utils import processing_time, save_clustered_patches, save_heatmap, n_patches_by_cluster
+from src.utils import processing_time, save_clustered_patches, save_heatmap, n_patches_by_cluster, salvar_patches_por_cluster_hdbscan
 from src.wsi_processing import load_and_preprocess_wsi, get_tissue_coordinates
 from src.feature_extraction import load_feature_extractor, extract_features_in_batches
-from src.clustering import kmeans_clustering, create_heatmap_matrix, compute_centroids_from_tissue_folders
+from src.clustering import kmeans_clustering, create_heatmap_matrix, compute_centroids_from_tissue_folders, estimate_num_clusters_hdbscan
 from src.data_processing import filter_dataset_by_distance
 
 def main():
@@ -35,8 +35,38 @@ def main():
         PATCH_SIZE,
         BLOCK_SIZE_FACTOR, 
         BATCH_SIZE, 
-        base_model
+        base_model, 
+        REFERENCE_MACENKO_IMAGE
     )
+    
+    # feature_vectors = np.array([feat for _, _, feat in final_results_features])
+
+    # print(f"\nTipo do vetor de features: {type(final_results_features)}")
+    # print(f"\nDimenção das features extraídas: {np.array(final_results_features).shape}")
+    # print(f"Calculando número de clusters com HDBSCAN...")
+
+    # # feature_vectors: np.ndarray (N_patches, feature_dim)
+    # n_clusters, labels_hdb, hdb = estimate_num_clusters_hdbscan(
+    #     feature_vectors,
+    #     min_cluster_size=5,     # ajuste conforme o tamanho típico de região
+    #     min_samples=5,        # pode deixar None para começar
+    #     print_summary=True
+    # )
+
+    # print("\n ✳️ Número de clusters detectados (sem ruído):", n_clusters)
+    # print(" ✳️ Número total de clusters (incluindo ruído):", len(labels_hdb))
+
+    # final_results_features = lista [(y_idx, x_idx, feature_vector)]
+    # labels_hdb = labels retornados por HDBSCAN
+    # slide_dim = PATCH_SIZE * BLOCK_SIZE_FACTOR
+    # salvar_patches_por_cluster_hdbscan(
+    #     final_results_features=final_results_features,
+    #     labels_hdb=labels_hdb,
+    #     wsi=wsi,
+    #     patch_size=slide_dim,
+    #     output_root="data/patches_hdbscan"
+    # )
+
 
     
     # --- ETAPA 3: Clusterização (K-Means) ---
@@ -76,9 +106,7 @@ def main():
     # Filtra o dataset por distância ao centróide
     filtered_dataset = filter_dataset_by_distance(distances_ds, N_PATCHES)
 
-    final_results = np.array([feat for _, _, feat in final_results_features])
-
-    # clustered_results_prototipos = n_patches_by_cluster(kmeans_model, final_results)
+    # clustered_results_prototipos = n_patches_by_cluster(kmeans_model, feature_vectors)
     # print(f"Patches protótipos selecionados: {len(clustered_results_prototipos)}")
     
     # Salva os patches organizados por cluster

@@ -45,3 +45,6 @@ Thumbs.db
 # Relatórios de cobertura de código
 .coverage
 htmlcov/
+
+# Pasta de testes
+tests/

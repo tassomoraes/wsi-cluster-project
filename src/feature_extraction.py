@@ -2,6 +2,7 @@
 import numpy as np
 import cv2 as cv
 from tensorflow.keras.applications.mobilenet_v2 import MobileNetV2, preprocess_input
+from src.macenko import macenko_normalize
 
 def load_feature_extractor():
     """Carrega o modelo MobileNetV2 pré-treinado sem a camada de classificação."""
@@ -12,7 +13,7 @@ def load_feature_extractor():
     print("✅ Modelo MobileNetV2 carregado e congelado.")
     return base_model
 
-def extract_features_in_batches(wsi, tissue_coordinates_abs, patch_size, blcok_size_factor, batch_size, base_model):
+def extract_features_in_batches(wsi, tissue_coordinates_abs, patch_size, blcok_size_factor, batch_size, base_model, reference_image_path):
     """Realiza a inferência em lote (batching) nas coordenadas de patches com tecido."""
 
     batch_images = []
@@ -22,6 +23,11 @@ def extract_features_in_batches(wsi, tissue_coordinates_abs, patch_size, blcok_s
     print('Iniciando extração de features em lote (BATCHING)...')
 
     slide_dim = patch_size * blcok_size_factor
+    # fora do loop, no início do script:
+    reference_image_bgr = cv.imread(reference_image_path)
+    assert reference_image_bgr is not None, "Falha ao carregar imagem de referência"
+    reference_image = cv.cvtColor(reference_image_bgr, cv.COLOR_BGR2RGB)
+
 
     for abs_y, abs_x in tissue_coordinates_abs:
         
@@ -30,9 +36,12 @@ def extract_features_in_batches(wsi, tissue_coordinates_abs, patch_size, blcok_s
 
         # Converter o bloco para o formato numpy (RGB)
         img_block_np = np.array(img_block, dtype=np.float32)
+
+        # 2. NORMALIZAÇÃO DE COLORAÇÃO (MACENKO)
+        img_block_macenko = macenko_normalize(img_block_np, reference_image)
         
         # 2. Redimensionar para 224x224 (entrada do MobileNetV2)
-        img_block_resized = cv.resize(img_block_np, (224, 224), interpolation=cv.INTER_AREA)
+        img_block_resized = cv.resize(img_block_macenko, (224, 224), interpolation=cv.INTER_AREA)
 
         # 3. Acumular no batch
         batch_images.append(img_block_resized)

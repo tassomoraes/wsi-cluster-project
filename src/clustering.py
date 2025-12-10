@@ -6,6 +6,7 @@ import cv2 as cv
 from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
 from src.config import *
 import pandas as pd
+import hdbscan
 
 def kmeans_clustering(features_list, tissue_names, centroids_init=None):
     """
@@ -248,3 +249,78 @@ def compute_centroids_from_tissue_folders(
 
 
     return centroids, tissue_names_sorted
+
+
+def estimate_num_clusters_hdbscan(
+    feature_vectors,
+    min_cluster_size=30,
+    min_samples=None,
+    metric="euclidean",
+    cluster_selection_epsilon=0.0,
+    print_summary=True
+):
+    """
+    Estima o número de clusters presentes em um conjunto de vetores de características
+    utilizando HDBSCAN.
+
+    Parâmetros
+    ----------
+    feature_vectors : np.ndarray
+        Array de shape (N_samples, N_features) com os vetores de características.
+    min_cluster_size : int, opcional
+        Tamanho mínimo de um cluster. Valores maiores => clusters mais estáveis e menos numerosos.
+    min_samples : int ou None, opcional
+        Número mínimo de amostras para um ponto ser considerado "core".
+        Se None, o HDBSCAN usa min_cluster_size.
+    metric : str, opcional
+        Métrica de distância (padrão: 'euclidean').
+    cluster_selection_epsilon : float, opcional
+        Parâmetro de refinamento da seleção de clusters (geralmente deixa 0.0).
+    print_summary : bool, opcional
+        Se True, imprime o resumo dos clusters.
+
+    Retorna
+    -------
+    n_clusters : int
+        Número de clusters encontrados (excluindo ruído).
+    labels : np.ndarray
+        Rótulos por amostra. -1 indica ruído.
+    hdb : hdbscan.HDBSCAN
+        Objeto HDBSCAN treinado, caso queira inspecionar mais coisas (probabilidades, etc.).
+    """
+
+    # 1. Ajusta o HDBSCAN
+    hdb = hdbscan.HDBSCAN(
+        min_cluster_size=min_cluster_size,
+        min_samples=min_samples,
+        metric=metric,
+        cluster_selection_epsilon=cluster_selection_epsilon
+    )
+
+    labels = hdb.fit_predict(feature_vectors)  # shape (N_samples,)
+
+    # 2. Identifica clusters válidos (rótulos >= 0)
+    unique_labels, counts = np.unique(labels, return_counts=True)
+
+    # Exclui o rótulo -1 (ruído)
+    mask_valid = unique_labels >= 0
+    valid_clusters = unique_labels[mask_valid]
+    valid_counts = counts[mask_valid]
+
+    n_clusters = len(valid_clusters)
+
+    if print_summary:
+        print("\n--- HDBSCAN: Resumo dos Clusters ---")
+        if n_clusters == 0:
+            print("Nenhum cluster encontrado. Todas as amostras foram consideradas ruído (-1).")
+        else:
+            total = len(labels)
+            for cid, c in zip(valid_clusters, valid_counts):
+                pct = (c / total) * 100
+                print(f"Cluster {cid}: {c} amostras ({pct:.2f}%)")
+            # ruído
+            noise_count = counts[unique_labels == -1].sum() if -1 in unique_labels else 0
+            if noise_count > 0:
+                print(f"Ruído (-1): {noise_count} amostras ({(noise_count/total)*100:.2f}%)")
+
+    return n_clusters, labels, hdb

@@ -126,4 +126,89 @@ def n_patches_by_cluster(kmeans_model, final_results):
             clustered_results_prototipos.append((y_idx, x_idx, c))
 
     return clustered_results_prototipos
+
+
+def salvar_patches_por_cluster_hdbscan(
+    final_results_features,
+    labels_hdb,
+    wsi,
+    patch_size,
+    output_root="clusters_hdb"
+):
+    """
+    Salva patches da WSI em pastas separadas de acordo com os clusters
+    definidos pelo HDBSCAN. O cluster -1 é salvo como 'noise'.
+
+    Parâmetros
+    ----------
+    final_results_features : list
+        Lista contendo elementos (y_idx, x_idx, feature_vector, ...)
+        Os dois primeiros elementos devem ser as coordenadas do patch.
     
+    labels_hdb : np.ndarray
+        Rótulos do HDBSCAN para cada patch. -1 indica ruído.
+    
+    wsi : OpenSlide object
+        Objeto da WSI carregada.
+    
+    patch_size : int
+        Tamanho do patch em nível 0 (ex: 896).
+    
+    output_root : str
+        Pasta onde as subpastas dos clusters serão criadas.
+
+    Retorno
+    -------
+    None
+    """
+
+    # 1. Criar pasta raiz
+    os.makedirs(output_root, exist_ok=True)
+
+    # 2. Descobrir clusters existentes
+    unique_clusters = sorted(set(labels_hdb))
+
+    # 3. Criar pastas: cluster_0, cluster_1, ..., noise/
+    cluster_paths = {}
+
+    for cid in unique_clusters:
+        if cid == -1:
+            folder_name = "noise"
+        else:
+            folder_name = f"cluster_{cid}"
+        
+        path = os.path.join(output_root, folder_name)
+        os.makedirs(path, exist_ok=True)
+        cluster_paths[cid] = path
+
+    # 4. Iterar sobre patches e salvar na pasta adequada
+    for i, (y_idx, x_idx, *rest) in enumerate(final_results_features):
+        cid = labels_hdb[i]
+
+        # Coordenadas absolutas em nível 0
+        abs_y = int(y_idx * patch_size)
+        abs_x = int(x_idx * patch_size)
+
+        try:
+            patch = wsi.read_region((abs_x, abs_y), 0, (patch_size, patch_size)).convert("RGB")
+        except Exception as e:
+            print(f"Erro ao ler patch ({y_idx}, {x_idx}): {e}")
+            continue
+
+        # Nome do arquivo
+        filename = f"patch_y{y_idx}_x{x_idx}.png"
+        save_path = os.path.join(cluster_paths[cid], filename)
+
+        # Salvar
+        try:
+            patch.save(save_path)
+        except Exception as e:
+            print(f"Erro ao salvar patch em {save_path}: {e}")
+
+    print("\n✓ Patches salvos com sucesso!")
+    print(f"Pasta raiz: {output_root}")
+    for cid in unique_clusters:
+        if cid == -1:
+            print(f"  - noise/: {cluster_paths[-1]}")
+        else:
+            print(f"  - cluster_{cid}/: {cluster_paths[cid]}")
