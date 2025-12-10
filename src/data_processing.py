@@ -18,7 +18,7 @@ def filter_dataset_by_distance(dataset, n_patches):
 
     # Salva o dataset das distâncias
     # Cada entrada: (y_idx, x_idx, feature_vector, cluster_id, dist_to_centroid)
-    df.to_csv(OUTPUT_DATASET_CSV, index=False)
+    df.to_csv(f"{OUTPUT_DATASET_CSV}/{TCGA_NAME[:23]}_distances.csv", index=False)
     print(f"✅ Dataset de distâncias salvo: {OUTPUT_DATASET_CSV}")
     
     # Filtra os n patches mais próximos do centróide para cada cluster

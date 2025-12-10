@@ -1,4 +1,5 @@
 # src/main.py
+import os
 import time
 import openslide
 import numpy as np
@@ -6,7 +7,7 @@ from src.config import *
 from src.utils import processing_time, save_clustered_patches, save_heatmap, n_patches_by_cluster
 from src.wsi_processing import load_and_preprocess_wsi, get_tissue_coordinates
 from src.feature_extraction import load_feature_extractor, extract_features_in_batches
-from src.clustering import kmeans_clustering, create_heatmap_matrix
+from src.clustering import kmeans_clustering, create_heatmap_matrix, compute_centroids_from_tissue_folders
 from src.data_processing import filter_dataset_by_distance
 
 def main():
@@ -36,13 +37,41 @@ def main():
         BATCH_SIZE, 
         base_model
     )
-    
-    # Libera a memória do modelo (opcional, mas boa prática)
-    del base_model
+
     
     # --- ETAPA 3: Clusterização (K-Means) ---
     print("\n--- 3. Clusterização K-Means ---")
-    clustered_results, kmeans_model, distances_ds = kmeans_clustering(final_results_features, N_CLUSTERS)
+
+    # # Inicilização de centroides
+    # verifica se a pasta de tecidos de referência está vazia
+    if len(os.listdir(REFERENCE_TISSUE_FOLDERS)) == 0:
+        print(f"A pasta de tecidos de referência '{REFERENCE_TISSUE_FOLDERS}' está vazia. Usando inicialização padrão do K-Means.")
+        centroids = None
+        tissue_names = []
+    # verifica se o arquivo de centroides iniciais existe
+    elif not os.path.exists(f'REFERENCE_TISSUE_FOLDERS/init_centroids.csv'):
+        print("Computando centroides iniciais a partir das pastas de tecidos de referência...")
+
+        centroids, tissue_names = compute_centroids_from_tissue_folders(
+            root_dir=REFERENCE_TISSUE_FOLDERS,
+            model=base_model
+        )
+    else:
+        print("Carregando centroides iniciais a partir do arquivo existente...")
+        # Carrega os centroides iniciais do arquivo CSV
+        centroids_df = pd.read_csv(f'{REFERENCE_TISSUE_FOLDERS}/init_centroids.csv', index_col=0)
+        centroids = centroids_df.values
+        tissue_names = list(centroids_df.index)
+    
+    # Libera a memória do modelo (opcional, mas boa prática)
+    del base_model
+
+    # Aplica K-Means com os centroides iniciais
+    clustered_results, kmeans_model, distances_ds = kmeans_clustering(
+        final_results_features, 
+        tissue_names = tissue_names,
+        centroids_init=centroids
+    )
 
     # Filtra o dataset por distância ao centróide
     filtered_dataset = filter_dataset_by_distance(distances_ds, N_PATCHES)

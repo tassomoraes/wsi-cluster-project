@@ -1,8 +1,13 @@
 # src/clustering.py
 import numpy as np
 from sklearn.cluster import KMeans
+import os
+import cv2 as cv
+from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
+from src.config import *
+import pandas as pd
 
-def kmeans_clustering(features_list, n_clusters):
+def kmeans_clustering(features_list, tissue_names, centroids_init=None):
     """
     Aplica o algoritmo K-Means aos vetores de características.
 
@@ -36,8 +41,21 @@ def kmeans_clustering(features_list, n_clusters):
     feature_vectors = np.array([feat for _, _, feat in features_list])
 
     # 2. Aplica o K-Means
-    kmeans = KMeans(n_clusters=n_clusters, random_state=42, n_init='auto')
+    n_init, init = (1, centroids_init) if centroids_init is not None else ('auto', 'k-means++')
+    n_clusters = len(tissue_names) if centroids_init is not None else N_CLUSTERS
+    for i in range(N_CLUSTERS): tissue_names.append(f"Cluster_{i}")
+    
+    kmeans = KMeans(
+        n_clusters=n_clusters,
+        init=init, 
+        n_init=n_init, 
+        random_state=42
+    )
+
     cluster_labels = kmeans.fit_predict(feature_vectors)
+
+    # mapeamento id -> nome
+    id_to_tissue = {i: tissue_names[i] for i in range(len(tissue_names))}
 
     # 3. Calcula a distância de cada vetor para TODOS os centróides
     # distances[i, j] = distância do patch i ao centróide do cluster j
@@ -50,9 +68,12 @@ def kmeans_clustering(features_list, n_clusters):
     # 4. Mostra a distribuição dos clusters
     unique, counts = np.unique(cluster_labels, return_counts=True)
     total = len(cluster_labels)
-    print("\n--- Distribuição dos Clusters K-Means ---")
-    for u, c in zip(unique, counts):
-        print(f"Cluster {u}: {c} patches ({(c / total) * 100:.2f}%)")
+
+    print("\n--- Distribuição estimada de tecidos ---")
+    for cluster_id, count in zip(unique, counts):
+        tissue_name = id_to_tissue[cluster_id]   # pega o nome do tecido
+        pct = (count / total) * 100
+        print(f"Cluster {cluster_id} ({tissue_name}): {count} patches ({pct:.2f}%)")
 
     # 5. Combina os rótulos de cluster com as coordenadas originais
     clustered_results = []
@@ -110,3 +131,120 @@ def top_patches_por_cluster(kmeans, feature_vectors, N=20):
         selecionados[c] = top_idx
 
     return selecionados, dist_own_centroid
+
+
+def compute_centroids_from_tissue_folders(
+    root_dir,
+    model,
+    target_size=(224, 224),
+    batch_size=32,
+    valid_exts=(".png", ".jpg", ".jpeg", ".tif", ".tiff")
+):
+    """
+    Lê pastas do tipo cluster_X dentro de root_dir, extrai features das imagens
+    com o modelo fornecido e calcula um centróide (média vetorial) para cada cluster.
+
+    Parâmetros
+    ----------
+    root_dir : str
+        Caminho da pasta raiz que contém subpastas 
+    model : keras.Model
+        Modelo de feature extraction (ex: MobileNetV2 com pooling='avg').
+    target_size : tuple(int, int)
+        Tamanho para o qual as imagens serão redimensionadas antes do modelo.
+    batch_size : int
+        Tamanho do batch para passar as imagens pelo modelo.
+    valid_exts : tuple(str)
+        Extensões de arquivos de imagem aceitas.
+
+    Retorna
+    -------
+    centroids : np.ndarray
+        Array de shape (n_clusters, feature_dim), pronto para usar em init do KMeans.
+    cluster_ids_sorted : list[int]
+        Lista com os IDs dos clusters (ex: [0,1,2]) na mesma ordem das linhas de centroids.
+    """
+
+    # 1. Descobrir as subpastas
+    tissue_dirs = []
+    for name in os.listdir(root_dir):
+        full_path = os.path.join(root_dir, name)
+        if os.path.isdir(full_path):
+            tissue_dirs.append((name, full_path))  # name é "tumor", "estroma", etc.
+
+    # define uma ordem estável (ex.: alfabética)
+    tissue_dirs.sort(key=lambda x: x[0])
+
+    centroids_dict = {}
+
+    # 2. Para cada pasta de cluster, extrair features e calcular a média
+    for tissue_name, folder in tissue_dirs:
+        print(f"\nProcessando {folder} (cluster {tissue_name})...")
+
+        # Lista de caminhos das imagens nesse cluster
+        image_paths = [
+            os.path.join(folder, f)
+            for f in os.listdir(folder)
+            if f.lower().endswith(valid_exts)
+        ]
+
+        if not image_paths:
+            print(f"Aviso: nenhuma imagem válida encontrada em {folder}. Pulando.")
+            continue
+
+        features_list = []
+
+        # Processa em batches para não explodir a RAM
+        for i in range(0, len(image_paths), batch_size):
+            batch_paths = image_paths[i : i + batch_size]
+            batch_imgs = []
+
+            for img_path in batch_paths:
+                img = cv.imread(img_path)
+                if img is None:
+                    print(f"Aviso: não consegui ler {img_path}. Ignorando.")
+                    continue
+
+                img = cv.cvtColor(img, cv.COLOR_BGR2RGB)
+                img = cv.resize(img, target_size, interpolation=cv.INTER_AREA)
+                batch_imgs.append(img)
+
+            if not batch_imgs:
+                continue
+
+            batch_np = np.array(batch_imgs, dtype=np.float32)
+            batch_np = preprocess_input(batch_np)
+            feats = model.predict(batch_np, verbose=0)  # shape: (batch_size, feature_dim)
+            features_list.append(feats)
+
+        if not features_list:
+            print(f"Aviso: nenhuma feature extraída em {folder}. Pulando.")
+            continue
+
+        # Junta todos os batches
+        features_all = np.vstack(features_list)  # shape: (N_patches_cluster, feature_dim)
+
+        # 3. Calcula o centróide (média vetorial)
+        centroid = features_all.mean(axis=0)  # shape: (feature_dim,)
+        centroids_dict[tissue_name] = centroid
+
+        # print(f"  -> {features_all.shape[0]} imagens usadas para o centróide do cluster {cluster_id}.")
+
+    if not centroids_dict:
+        raise ValueError("Nenhum centróide foi calculado. Verifique as pastas e imagens.")
+
+    # 4. Monta array final de centróides ordenado por cluster_id
+    tissue_names_sorted = sorted(centroids_dict.keys())
+    centroids = np.vstack([centroids_dict[name] for name in tissue_names_sorted])
+
+    # 5. Salva dataframe de centróides 
+    centroids_df = pd.DataFrame(centroids, index=tissue_names_sorted)
+    centroids_df.to_csv(f'{root_dir}/init_centroids.csv')
+
+    print(f"\n✅ DataFrame de centróides salvo em: {root_dir}/init_centroids.csv")
+    print("\nCentróides calculados para os clusters:", tissue_names_sorted)
+    print("Shape dos centróides:", centroids.shape)
+
+
+
+    return centroids, tissue_names_sorted
